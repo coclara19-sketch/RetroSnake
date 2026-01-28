@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Retro Snake Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: #000;
+            font-family: 'Courier New', monospace;
+            color: #0f0;
+        }
+
+        .game-container {
+            text-align: center;
+        }
+
+        h1 {
+            margin-bottom: 20px;
+            text-shadow: 0 0 10px #0f0;
+            letter-spacing: 4px;
+        }
+
+        .score-board {
+            margin-bottom: 15px;
+            font-size: 20px;
+            display: flex;
+            justify-content: space-around;
+            max-width: 400px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+
+        canvas {
+            border: 3px solid #0f0;
+            box-shadow: 0 0 20px #0f0;
+            background: #001100;
+        }
+
+        .controls {
+            margin-top: 20px;
+            font-size: 14px;
+            opacity: 0.7;
+        }
+
+        .game-over {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            padding: 30px;
+            border: 3px solid #0f0;
+            box-shadow: 0 0 30px #0f0;
+        }
+
+        .game-over.show {
+            display: block;
+        }
+
+        .game-over h2 {
+            margin-bottom: 20px;
+            font-size: 32px;
+        }
+
+        .game-over button {
+            background: #000;
+            color: #0f0;
+            border: 2px solid #0f0;
+            padding: 10px 30px;
+            font-family: 'Courier New', monospace;
+            font-size: 18px;
+            cursor: pointer;
+            margin-top: 15px;
+        }
+
+        .game-over button:hover {
+            background: #0f0;
+            color: #000;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <h1>SNAKE</h1>
+        <div class="score-board">
+            <div>SCORE: <span id="score">0</span></div>
+            <div>HIGH: <span id="highScore">0</span></div>
+        </div>
+        <canvas id="gameCanvas" width="400" height="400"></canvas>
+        <div class="controls">
+            Use Arrow Keys or WASD to move<br>
+            Avoid the purple poisonous apple!
+        </div>
+        <div class="game-over" id="gameOver">
+            <h2>GAME OVER</h2>
+            <p>Score: <span id="finalScore">0</span></p>
+            <button onclick="restartGame()">PLAY AGAIN</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const highScoreElement = document.getElementById('highScore');
+        const finalScoreElement = document.getElementById('finalScore');
+        const gameOverElement = document.getElementById('gameOver');
+
+        const gridSize = 20;
+        const tileCount = canvas.width / gridSize;
+
+        let snake = [{x: 10, y: 10}];
+        let food = [];
+        let foodCount = 5;
+        let poisonApple = null;
+        let dx = 0;
+        let dy = 0;
+        let score = 0;
+        let highScore = localStorage.getItem('snakeHighScore') || 0;
+        let gameRunning = false;
+        let gameLoop;
+
+        // Parallax background
+        let stars = [];
+        const numStars = 50;
+        
+        // Initialize stars
+        for (let i = 0; i < numStars; i++) {
+            stars.push({
+                x: Math.random() * canvas.width,
+                y: Math.random() * canvas.height,
+                speed: Math.random() * 0.5 + 0.2,
+                size: Math.random() * 2 + 0.5
+            });
+        }
+
+        function updateParallax() {
+            for (let star of stars) {
+                // Move stars in opposite direction of snake movement
+                star.x -= dx * star.speed * gridSize * 0.15;
+                star.y -= dy * star.speed * gridSize * 0.15;
+
+                // Wrap stars around
+                if (star.x < 0) star.x = canvas.width;
+                if (star.x > canvas.width) star.x = 0;
+                if (star.y < 0) star.y = canvas.height;
+                if (star.y > canvas.height) star.y = 0;
+            }
+        }
+
+        function drawParallax() {
+            ctx.fillStyle = '#001100';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Draw stars
+            for (let star of stars) {
+                ctx.fillStyle = `rgba(0, 255, 0, ${star.size * 0.2})`;
+                ctx.fillRect(star.x, star.y, star.size, star.size);
+            }
+        }
+
+        highScoreElement.textContent = highScore;
+
+        function drawGame() {
+            if (!gameRunning) return;
+
+            // Move snake
+            const head = {x: snake[0].x + dx, y: snake[0].y + dy};
+
+            // Check wall collision
+            if (head.x < 0 || head.x >= tileCount || head.y < 0 || head.y >= tileCount) {
+                endGame();
+                return;
+            }
+
+            // Check self collision
+            for (let segment of snake) {
+                if (head.x === segment.x && head.y === segment.y) {
+                    endGame();
+                    return;
+                }
+            }
+
+            snake.unshift(head);
+
+            // Check poisonous apple collision
+            if (poisonApple && head.x === poisonApple.x && head.y === poisonApple.y) {
+                endGame();
+                return;
+            }
+
+            // Check food collision
+            let ateFood = false;
+            for (let i = food.length - 1; i >= 0; i--) {
+                if (head.x === food[i].x && head.y === food[i].y) {
+                    score++;
+                    scoreElement.textContent = score;
+                    food.splice(i, 1);
+                    generateFood();
+                    ateFood = true;
+                    break;
+                }
+            }
+
+            if (!ateFood) {
+                snake.pop();
+            }
+
+            // Update and draw parallax background
+            updateParallax();
+            drawParallax();
+
+            // Draw snake
+            ctx.fillStyle = '#0f0';
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = '#0f0';
+            for (let i = 0; i < snake.length; i++) {
+                ctx.fillRect(
+                    snake[i].x * gridSize + 1,
+                    snake[i].y * gridSize + 1,
+                    gridSize - 2,
+                    gridSize - 2
+                );
+            }
+
+            // Draw food
+            ctx.fillStyle = '#f00';
+            ctx.shadowColor = '#f00';
+            for (let apple of food) {
+                ctx.fillRect(
+                    apple.x * gridSize + 1,
+                    apple.y * gridSize + 1,
+                    gridSize - 2,
+                    gridSize - 2
+                );
+            }
+
+            // Draw poisonous apple
+            if (poisonApple) {
+                ctx.fillStyle = '#a020f0';
+                ctx.shadowColor = '#a020f0';
+                ctx.fillRect(
+                    poisonApple.x * gridSize + 1,
+                    poisonApple.y * gridSize + 1,
+                    gridSize - 2,
+                    gridSize - 2
+                );
+            }
+            
+            ctx.shadowBlur = 0;
+        }
+
+        function generateFood() {
+            let newFood = {
+                x: Math.floor(Math.random() * tileCount),
+                y: Math.floor(Math.random() * tileCount)
+            };
+
+            // Make sure food doesn't spawn on snake
+            for (let segment of snake) {
+                if (newFood.x === segment.x && newFood.y === segment.y) {
+                    generateFood();
+                    return;
+                }
+            }
+
+            // Make sure food doesn't spawn on other food
+            for (let apple of food) {
+                if (newFood.x === apple.x && newFood.y === apple.y) {
+                    generateFood();
+                    return;
+                }
+            }
+
+            // Make sure food doesn't spawn on poisonous apple
+            if (poisonApple && newFood.x === poisonApple.x && newFood.y === poisonApple.y) {
+                generateFood();
+                return;
+            }
+
+            food.push(newFood);
+        }
+
+        function generatePoisonApple() {
+            let newPoison = {
+                x: Math.floor(Math.random() * tileCount),
+                y: Math.floor(Math.random() * tileCount)
+            };
+
+            // Make sure poison doesn't spawn on snake
+            for (let segment of snake) {
+                if (newPoison.x === segment.x && newPoison.y === segment.y) {
+                    generatePoisonApple();
+                    return;
+                }
+            }
+
+            // Make sure poison doesn't spawn on food
+            for (let apple of food) {
+                if (newPoison.x === apple.x && newPoison.y === apple.y) {
+                    generatePoisonApple();
+                    return;
+                }
+            }
+
+            poisonApple = newPoison;
+        }
+
+        function endGame() {
+            gameRunning = false;
+            clearInterval(gameLoop);
+            
+            if (score > highScore) {
+                highScore = score;
+                localStorage.setItem('snakeHighScore', highScore);
+                highScoreElement.textContent = highScore;
+            }
+            
+            finalScoreElement.textContent = score;
+            gameOverElement.classList.add('show');
+        }
+
+        function restartGame() {
+            snake = [{x: 10, y: 10}];
+            food = [];
+            poisonApple = null;
+            dx = 0;
+            dy = 0;
+            score = 0;
+            scoreElement.textContent = score;
+            gameOverElement.classList.remove('show');
+            gameRunning = false;
+            
+            // Generate initial apples
+            for (let i = 0; i < foodCount; i++) {
+                generateFood();
+            }
+            
+            // Generate poisonous apple
+            generatePoisonApple();
+        }
+
+        function startGame() {
+            if (gameRunning) return;
+            if (dx === 0 && dy === 0) return; // Don't start until direction is set
+            
+            gameRunning = true;
+            gameLoop = setInterval(drawGame, 150);
+        }
+
+        document.addEventListener('keydown', (e) => {
+            const key = e.key.toLowerCase();
+            
+            // Prevent default arrow key behavior
+            if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) {
+                e.preventDefault();
+            }
+
+            // Change direction
+            if ((key === 'arrowleft' || key === 'a') && dx === 0) {
+                dx = -1;
+                dy = 0;
+                startGame();
+            } else if ((key === 'arrowright' || key === 'd') && dx === 0) {
+                dx = 1;
+                dy = 0;
+                startGame();
+            } else if ((key === 'arrowup' || key === 'w') && dy === 0) {
+                dx = 0;
+                dy = -1;
+                startGame();
+            } else if ((key === 'arrowdown' || key === 's') && dy === 0) {
+                dx = 0;
+                dy = 1;
+                startGame();
+            }
+        });
+
+        // Initial draw and setup
+        for (let i = 0; i < foodCount; i++) {
+            generateFood();
+        }
+        generatePoisonApple();
+        
+        drawParallax();
+        
+        ctx.fillStyle = '#0f0';
+        ctx.shadowBlur = 10;
+        ctx.shadowColor = '#0f0';
+        for (let segment of snake) {
+            ctx.fillRect(
+                segment.x * gridSize + 1,
+                segment.y * gridSize + 1,
+                gridSize - 2,
+                gridSize - 2
+            );
+        }
+        ctx.fillStyle = '#f00';
+        ctx.shadowColor = '#f00';
+        for (let apple of food) {
+            ctx.fillRect(
+                apple.x * gridSize + 1,
+                apple.y * gridSize + 1,
+                gridSize - 2,
+                gridSize - 2
+            );
+        }
+        if (poisonApple) {
+            ctx.fillStyle = '#a020f0';
+            ctx.shadowColor = '#a020f0';
+            ctx.fillRect(
+                poisonApple.x * gridSize + 1,
+                poisonApple.y * gridSize + 1,
+                gridSize - 2,
+                gridSize - 2
+            );
+        }
+    </script>
+</body>
+</html>
